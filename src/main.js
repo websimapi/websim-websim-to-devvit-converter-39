@@ -2,7 +2,7 @@ import {
     parseProjectIdentifier, 
     fetchProjectMetadata, 
     getAllProjectRevisions, 
-    getAssets,
+    getAllAssets,
     getProjectHtml,
     processAssets 
 } from './websim-api.js';
@@ -217,19 +217,17 @@ btnDownload.addEventListener('click', async () => {
             toggleLoading(true, 'Downloading assets from WebSim...');
             
             // Fetch assets and HTML independently to prevent HTML 403 blocking assets
-            const assetPromise = getAssets(currentProjectMeta.project.id, version);
+            const assetPromise = getAllAssets(currentProjectMeta.project.id, version);
             const htmlPromise = getProjectHtml(currentProjectMeta.project.id, version).catch(e => {
                 console.warn("HTML fetch failed, will attempt to find index.html in assets.", e);
                 return null;
             });
 
-            const [assetResponse, htmlContent] = await Promise.all([assetPromise, htmlPromise]);
+            const [assetList, htmlContent] = await Promise.all([assetPromise, htmlPromise]);
 
             toggleLoading(true, 'Processing files & generating zip...');
             
-            // Support both array response and object wrapper
-            const rawAssets = Array.isArray(assetResponse) ? assetResponse : (assetResponse.assets || []);
-            finalAssets = await processAssets(rawAssets, currentProjectMeta.project.id, version);
+            finalAssets = await processAssets(assetList, currentProjectMeta.project.id, version);
 
             // Inject the fetched HTML as index.html
             if (htmlContent) {

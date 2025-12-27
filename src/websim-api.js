@@ -74,9 +74,70 @@ export async function getAllProjectRevisions(projectId) {
     return allRevisions;
 }
 
-export function getAssets(projectId, version) {
-    return makeRequest(`/projects/${projectId}/revisions/${version}/assets`);
+export async function getAllAssets(projectId, version) {
+    let allAssets = [];
+    let hasNextPage = true;
+    let afterCursor = null;
+    let pageCount = 0;
+    
+    // Fetch up to 1000 assets (20 pages * 50) to prevent timeouts
+    const MAX_PAGES = 20;
+
+    console.log(`[API] Starting asset fetch for ${projectId} v${version}...`);
+
+    while (hasNextPage && pageCount < MAX_PAGES) {
+        const params = new URLSearchParams();
+        params.set('first', '50');
+        if (afterCursor) params.set('after', afterCursor);
+        
+        try {
+            const res = await makeRequest(`/projects/${projectId}/revisions/${version}/assets?${params.toString()}`);
+            
+            let pageData = [];
+            let meta = null;
+
+            // Handle various API response shapes
+            if (res.assets && res.assets.data) {
+                // { assets: { data: [...], meta: ... } }
+                pageData = res.assets.data;
+                meta = res.assets.meta;
+            } else if (res.data && Array.isArray(res.data)) {
+                // { data: [...], meta: ... }
+                pageData = res.data;
+                meta = res.meta;
+            } else if (Array.isArray(res)) {
+                // [...]
+                pageData = res;
+                meta = null;
+            } else if (res.assets && Array.isArray(res.assets)) {
+                // { assets: [...] }
+                pageData = res.assets;
+                meta = null;
+            }
+
+            if (pageData.length > 0) {
+                allAssets = allAssets.concat(pageData);
+            }
+
+            if (meta && meta.has_next_page && meta.end_cursor) {
+                hasNextPage = true;
+                afterCursor = meta.end_cursor;
+            } else {
+                hasNextPage = false;
+            }
+        } catch (e) {
+            console.warn(`[API] Asset page ${pageCount} fetch failed:`, e);
+            hasNextPage = false;
+        }
+        pageCount++;
+    }
+    
+    console.log(`[API] Fetched ${allAssets.length} assets total.`);
+    return allAssets;
 }
+
+// Backwards compatibility alias
+export const getAssets = getAllAssets;
 
 export async function getAssetContent(projectId, version, path) {
     const ab = await fetchRaw(`/projects/${projectId}/revisions/${version}/assets/${encodeURIComponent(path)}/content`);
@@ -374,8 +435,8 @@ export async function processAssets(assetList, projectId, version) {
         }
     };
 
-    // Limit concurrency
-    await mapLimit(assetList, 5, processItem);
+    // Limit concurrency (increased to 10 for faster batch processing)
+    await mapLimit(assetList, 10, processItem);
     return files;
 }
 
